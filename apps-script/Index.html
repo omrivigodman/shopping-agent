@@ -81,6 +81,8 @@
     call('chat', [turns], function (r) {
       say('model', r.reply);
       turns.push({ role: 'model', text: r.reply });
+      r.original = turns.filter(function (t) { return t.role === 'user'; })
+        .map(function (t) { return t.text; }).join(' / ');
       if (r.ready) summary(r);
     });
   };

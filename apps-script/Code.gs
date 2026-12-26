@@ -12,7 +12,19 @@ var SYSTEM = [
   'אל תמליץ על דגם ואל תציג מחיר או מלאי: את זה עושה סוכן נפרד פעם ביום.',
   'אל תדחוף לקנות. אם אין לך מידע, אמור זאת.',
   'בדרישות כתוב את מה שהמשתמש ביקש, במילים שלו, בלי להוסיף.',
-  'ready=true כשיש מספיק כדי להציג סיכום לאישור.'
+  'ready=true כשיש מספיק כדי להציג סיכום לאישור.',
+  'כשהמשתמש שואל על מושג, הסבר לפי בסיס הידע בלבד. אם זה לא שם, אמור שאינך יודע.'
+].join('\n');
+
+// בסיס הידע של הצ'אט: מושגים כלליים, בלי דגמים ומחירים
+var KNOWLEDGE = [
+  'IPX4: עמיד להתזות ולזיעה. IPX5 ו-IPX6: עמידים לזרם מים. אף אחד מהם לא מיועד לשחייה.',
+  'ביטול רעשים אקטיבי (ANC): מפחית בעיקר רעש קבוע ונמוך, כמו מזגן או אוטובוס, ופחות דיבור.',
+  'אוזניות קשת: יושבות על הראש, בדרך כלל גדולות יותר ועם סוללה ארוכה יותר.',
+  'תוך-אוזן: קטנות וניידות, וההתאמה לאוזן משפיעה על הנוחות ועל איכות הצליל.',
+  'הולכת עצם: האוזן נשארת פתוחה ושומעים את הסביבה, אבל הבאס חלש יותר.',
+  'חוטיות: בלי סוללה לטעון, ודורשות חיבור מתאים במכשיר.',
+  'לשיחות חשוב מיקרופון. לריצה חשובה אחיזה יציבה, למשל וו אוזן.'
 ].join('\n');
 
 var SCHEMA = {
@@ -77,7 +89,7 @@ function chat(code, history) {
       headers: { 'x-goog-api-key': prop_('GEMINI_API_KEY') },
       muteHttpExceptions: true,
       payload: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
+        systemInstruction: { parts: [{ text: SYSTEM + '\n\nבסיס ידע:\n' + KNOWLEDGE }] },
         contents: contents,
         generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA }
       })
@@ -100,7 +112,9 @@ function saveRequest(code, request) {
     var id = 'R' + ('00' + (rows_(REQUESTS).length + 1)).slice(-3);
     sheet_(REQUESTS).appendRow([
       id, now_(), clean_(request.use), budget ? Number(budget) : '',
-      clean_(request.requirements), 'חדשה', ''
+      // הטקסט המקורי נשמר כדי שהסוכן יראה גם מה שהמודל השמיט מהסיכום
+      clean_(request.requirements) + (request.original ? ' | טקסט מקורי: ' + clean_(request.original) : ''),
+      'חדשה', ''
     ]);
     SpreadsheetApp.flush();
     return id;
