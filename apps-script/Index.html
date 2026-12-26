@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  body{font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:16px;background:#f6f7f9;color:#1c1e21}
+  h1{font-size:1.4rem}
+  .msg{padding:10px 12px;border-radius:12px;margin:6px 0;white-space:pre-wrap}
+  .user{background:#dbeafe;margin-inline-start:40px}
+  .model{background:#fff;margin-inline-end:40px}
+  .card{background:#fff;border:1px solid #cbd0d6;border-radius:12px;padding:12px;margin:10px 0}
+  input{font-size:1rem;padding:10px;border:1px solid #767b83;border-radius:8px;width:100%;box-sizing:border-box}
+  button{font-size:1rem;padding:10px 16px;border-radius:8px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;cursor:pointer;margin:6px 0}
+  button.alt{background:#fff;color:#1d4ed8}
+  button:disabled{opacity:.5}
+  .note{font-size:.85rem;color:#4b5058}
+</style>
+</head>
+<body>
+  <h1>מעקב אוזניות</h1>
+  <p class="note">זה צ'אט עם בינה מלאכותית, והוא יכול לטעות. הנתונים מדומים, אין להזין פרטים אישיים. הסוכן בודק פעם ביום ורק מכין טיוטת מייל.</p>
+  <label for="code">קוד גישה</label>
+  <input id="code" type="password" autocomplete="off">
+  <div id="log" aria-live="polite"></div>
+  <form id="form">
+    <label for="text">מה אתה מחפש?</label>
+    <input id="text" maxlength="500" placeholder="למשל: אוזניות לאימונים עד 300 ש&quot;ח">
+    <button id="send">שלח</button>
+    <button type="button" class="alt" id="status">מה מצב הבקשות שלי?</button>
+  </form>
+  <div id="panel" aria-live="polite"></div>
+<script>
+  var turns = [];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, text, cls) {
+    var e = document.createElement(tag);
+    if (text) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+  function say(role, text) { $('log').appendChild(el('div', text, 'msg ' + role)); }
+  function busy(on) { $('send').disabled = on; $('status').disabled = on; }
+
+  function call(name, args, done) {
+    busy(true);
+    var runner = google.script.run
+      .withSuccessHandler(function (r) { busy(false); done(r); })
+      .withFailureHandler(function (e) { busy(false); say('model', e.message.replace('Error: ', '')); });
+    runner[name].apply(runner, [$('code').value].concat(args));
+  }
+
+  function summary(req) {
+    var card = el('div', '', 'card');
+    card.appendChild(el('strong', 'לשמור את הבקשה?'));
+    card.appendChild(el('div', 'שימוש: ' + (req.use || 'לא צוין')));
+    card.appendChild(el('div', 'תקציב: ' + (req.budget || 'לא צוין')));
+    card.appendChild(el('div', 'דרישות: ' + (req.requirements || 'אין')));
+    var ok = el('button', 'שמור'), fix = el('button', 'תקן', 'alt'), no = el('button', 'בטל', 'alt');
+    ok.onclick = function () {
+      ok.disabled = true;
+      call('saveRequest', [req], function (id) {
+        card.remove(); turns = [];
+        say('model', 'נשמר. מספר הבקשה: ' + id + '. הסוכן יבדוק אותה בריצה הבאה.');
+      });
+    };
+    fix.onclick = function () { card.remove(); say('model', 'מה לתקן?'); $('text').focus(); };
+    no.onclick = function () { card.remove(); turns = []; say('model', 'בוטל, לא נשמר כלום.'); };
+    card.append(ok, ' ', fix, ' ', no);
+    $('panel').replaceChildren(card);
+  }
+
+  $('form').onsubmit = function (ev) {
+    ev.preventDefault();
+    var text = $('text').value.trim();
+    if (!text) return;
+    $('text').value = '';
+    $('panel').replaceChildren();
+    say('user', text);
+    turns.push({ role: 'user', text: text });
+    call('chat', [turns], function (r) {
+      say('model', r.reply);
+      turns.push({ role: 'model', text: r.reply });
+      if (r.ready) summary(r);
+    });
+  };
+
+  function showRequests(list) {
+    $('panel').replaceChildren();
+    if (!list.length) return say('model', 'עדיין אין בקשות.');
+    list.forEach(function (r) {
+      var card = el('div', '', 'card');
+      card.appendChild(el('strong', r.id + ' · ' + (r.use || 'שימוש לא צוין') + ' · ' + r.status));
+      if (r.route) card.appendChild(el('div', 'מסלול אחרון: ' + r.route));
+      if (r.model) card.appendChild(el('div', r.model + ', ' + r.price + ' ש"ח'));
+      if (r.reason) card.appendChild(el('div', r.reason, 'note'));
+      if (r.status === 'ממתינה לתשובה') {
+        var input = el('input'), ok = el('button', 'ענה');
+        input.maxLength = 500;
+        input.setAttribute('aria-label', 'תשובה לבקשה ' + r.id);
+        ok.onclick = function () {
+          if (!input.value.trim()) return;
+          call('answerQuestion', [r.id, input.value], function () {
+            card.replaceChildren(el('div', 'התשובה נשמרה בבקשה ' + r.id + '.'));
+          });
+        };
+        card.append(el('div', r.question), input, ok);
+      }
+      $('panel').appendChild(card);
+    });
+  }
+  $('status').onclick = function () { call('listRequests', [], showRequests); };
+
+  say('model', 'היי, מה אתה מחפש, בשביל מה, ומה התקציב?');
+</script>
+</body>
+</html>
